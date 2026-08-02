@@ -150,7 +150,7 @@ namespace sc
     {
         dense.clear();
         for(size_t i = 0; i < sparse.len(); ++i) {
-            if(size_t* sparse_page = sparse[i]) {
+            if(size_t*& sparse_page = sparse[i]) {
                 mem::dealloc_aligned(sparse_page);
                 sparse_page = nullptr;
             }
@@ -213,7 +213,7 @@ namespace sc
         const size_t page = pos / SC_SPARSE_SET_PAGE;
         const size_t slot_in_page = pos % SC_SPARSE_SET_PAGE;
 
-        if(page >= sparse.capacity() || !sparse[page]) {
+        if(page >= sparse.len() || !sparse[page]) {
             return size_t(-1);
         }
 
