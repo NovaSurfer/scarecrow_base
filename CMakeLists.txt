@@ -1,37 +1,62 @@
-cmake_minimum_required(VERSION 3.10 FATAL_ERROR)
-project(sc_base)
+cmake_minimum_required(VERSION 3.21 FATAL_ERROR)
 
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+project(
+    sc_base
+    VERSION 0.1.0
+    DESCRIPTION "Scarecrow base structures, allocators and utilities"
+)
 
-set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/cmake/")
+option(SC_BASE_BUILD_TESTS
+    "Build sc_base tests"
+    ${PROJECT_IS_TOP_LEVEL}
+)
 
-add_definitions("-DSC_ALLOC_WITH_HEADER")
+option(SC_BASE_WARN_AS_ERROR
+    "Treat sc_base compiler warnings as errors"
+    OFF
+)
 
-set(SC_MEM_SRC
+option(SC_BASE_ENABLE_ASAN
+    "Enable AddressSanitizer for sc_base tests"
+    OFF
+)
+
+if(PROJECT_IS_TOP_LEVEL)
+    set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+endif()
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake/")
+
+set(SC_BASE_SOURCES
+        memory.cpp
+        heap_alloc.cpp
+        murmur.cpp
+        hash.cpp
+        mutex.cpp
+        #thread.cpp TODO: implement
+        logout.cpp
+        arena_alloc.cpp
+        bitset64.cpp
+        ecs/ecs.cpp
+        ecs/entity_manager.cpp
+)
+
+set(SC_BASE_HEADERS
         compiler.h
         memory.h
-        memory.cpp
         allocator.h
         heap_alloc.h
-        heap_alloc.cpp
         arr.h
         vec.h
         queue.h
         murmur.h
-        murmur.cpp
         hash.h
-        hash.cpp
         hashmap.h
         atomic_utils.h
         futex.h
         mutex.h
-        mutex.cpp
-        #        thread.h TODO: implement
-        #        thread.cpp TODO: implement
         typeutils.h
+        tuple.h
         smart_ptr.h
         unique.h #TODO: add unit tests
         shared.h #TODO: implement, add unit tests
@@ -40,41 +65,147 @@ set(SC_MEM_SRC
         sc_types.h
         dbg_asserts.h
         logout.h
-        logout.cpp
-        arena_alloc.cpp
         arena_alloc.h
         algo.h
         bitset64.h
-        bitset64.cpp
         sparse_set.h
-
-        ecs/component.h
-        ecs/ecs.cpp
         ecs/ecs.h
-        ecs/entity.h)
-        #ecs/system.h
-#test.cpp)
+        ecs/entity.h
+        ecs/component.h
+        ecs/view.h
+        ecs/entity_manager.h
+        #thread.h TODO: implement
+)
+
 #set_source_files_properties(foo.cpp PROPERTIES COMPILE_FLAGS "-Wall" "-Werror" "-Wextra" "-Wshadow" "-Wnon-virtual-dtor" "-pedantic" "-Wpadded")
-add_library(${PROJECT_NAME} ${SC_MEM_SRC})
+add_library(${PROJECT_NAME} ${SC_BASE_SOURCES} ${SC_BASE_HEADERS})
+add_library(sc::base ALIAS ${PROJECT_NAME})
+
+target_compile_features(${PROJECT_NAME} PUBLIC
+    cxx_std_17
+)
+
+set_target_properties(${PROJECT_NAME} PROPERTIES
+    VERSION ${PROJECT_VERSION}
+    SOVERSION ${PROJECT_VERSION_MAJOR}
+)
+
+target_sources(sc_base
+    PUBLIC
+        FILE_SET public_headers
+        TYPE HEADERS
+        BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}"
+        FILES ${SC_BASE_HEADERS}
+)
+
+target_include_directories(${PROJECT_NAME} PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
+
+target_compile_definitions(${PROJECT_NAME} PUBLIC
+    SC_ALLOC_WITH_HEADER
+)
+
+function(sc_base_set_warnings target_name)
+     if (MSVC)
+         target_compile_options(${target_name} PRIVATE /W4)
+         if(SC_BASE_WARN_AS_ERROR)
+             target_compile_options(${target_name} PRIVATE /WX)
+         endif()
+     else()
+         target_compile_options(${target_name} PRIVATE
+             -Wall
+             -Wextra
+             -Wshadow
+             -Wnon-virtual-dtor
+             -pedantic
+             -Wpadded
+             -Winvalid-pch
+             -faligned-new
+         )
+         if(SC_BASE_WARN_AS_ERROR)
+             target_compile_options(${target_name} PRIVATE -Werror)
+         endif()
+     endif()
+endfunction()
+
+function(sc_base_enable_asan target_name)
+    if(NOT SC_BASE_ENABLE_ASAN)
+        return()
+    endif()
+
+    if(MSVC)
+        target_compile_options(${target_name}
+            PRIVATE
+                /fsanitize=address
+                /Zi
+        )
+
+        if(ARGV1 STREQUAL "LINK")
+            target_link_options(${target_name}
+                PRIVATE
+                    /INCREMENTAL:NO
+            )
+        endif()
+
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang") # FIXME: not sure about AppleClang
+        target_compile_options(${target_name}
+            PRIVATE
+                -fsanitize=address
+                -fno-omit-frame-pointer
+        )
+
+        if(ARGV1 STREQUAL "LINK")
+            target_link_options(${target_name}
+                PRIVATE
+                    -fsanitize=address
+            )
+        endif()
+    endif()
+endfunction()
+
+sc_base_set_warnings(${PROJECT_NAME})
+sc_base_enable_asan(${PROJECT_NAME})
+
+if(SC_BASE_BUILD_TESTS)
+    include(CTest)
+
+    if(BUILD_TESTING)
+        add_subdirectory(tests)
+    endif()
+endif()
+
+include(GNUInstallDirs)
+
+install(
+    TARGETS sc_base
+    EXPORT sc_baseTargets
+
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+
+    FILE_SET public_headers
+)
 
 
-if (MSVC)
-    set(MSVC_COMPILE_OPTIONS "/Wall")
-    set(MSVC_COMPILE_DEBUG_OPTIONS ${MSVC_COMPILE_OPTIONS} "/ZI" "/Od")
-    set(MSVC_COMPILE_RELEASE_OPTIONS ${MSVC_COMPILE_OPTIONS} "/O2")
-    target_compile_options(${PROJECT_NAME} PRIVATE "$<$<CONFIG:DEBUG>:${MSVC_COMPILE_DEBUG_OPTIONS}>")
-    target_compile_options(${PROJECT_NAME} PRIVATE "$<$<CONFIG:RELEASE>:${MSVC_COMPILE_RELEASE_OPTIONS}>")
-else ()
-    set(UNIX_COMPILE_OPTIONS "-Wall" "-Werror" "-Wextra" "-Wshadow" "-Wnon-virtual-dtor" "-pedantic" "-Wpadded" "-Winvalid-pch" "-faligned-new")
-    set(UNIX_COMPILE_OPTIONS_DEBUG "${UNIX_COMPILE_OPTIONS};-O0")
-    set(UNIX_COMPILE_OPTIONS_RELEASE "${UNIX_COMPILE_OPTIONS};-O3")
-    target_compile_options(${PROJECT_NAME} PRIVATE "$<$<CONFIG:DEBUG>:${UNIX_COMPILE_OPTIONS_DEBUG}>")
-    target_compile_options(${PROJECT_NAME} PRIVATE "$<$<CONFIG:RELEASE>:${UNIX_COMPILE_OPTIONS_RELEASE}>")
-endif ()
+#if (MSVC)
+#    set(MSVC_COMPILE_OPTIONS "/Wall")
+#    set(MSVC_COMPILE_DEBUG_OPTIONS ${MSVC_COMPILE_OPTIONS} "/ZI" "/Od")
+#    set(MSVC_COMPILE_RELEASE_OPTIONS ${MSVC_COMPILE_OPTIONS} "/O2")
+#    target_compile_options(${PROJECT_NAME} PRIVATE "$<$<CONFIG:DEBUG>:${MSVC_COMPILE_DEBUG_OPTIONS}>")
+#    target_compile_options(${PROJECT_NAME} PRIVATE "$<$<CONFIG:RELEASE>:${MSVC_COMPILE_RELEASE_OPTIONS}>")
+#else ()
+#    set(UNIX_COMPILE_OPTIONS "-Wall" "-Werror" "-Wextra" "-Wshadow" "-Wnon-virtual-dtor" "-pedantic" "-Wpadded" "-Winvalid-pch" "-faligned-new")
+#    set(UNIX_COMPILE_OPTIONS_DEBUG "${UNIX_COMPILE_OPTIONS};-O0")
+#    set(UNIX_COMPILE_OPTIONS_RELEASE "${UNIX_COMPILE_OPTIONS};-O3")
+#    target_compile_options(${PROJECT_NAME} PRIVATE "$<$<CONFIG:DEBUG>:${UNIX_COMPILE_OPTIONS_DEBUG}>")
+#    target_compile_options(${PROJECT_NAME} PRIVATE "$<$<CONFIG:RELEASE>:${UNIX_COMPILE_OPTIONS_RELEASE}>")
+#endif ()
 
-target_include_directories(${PROJECT_NAME} PUBLIC ${CMAKE_SOURCE_DIR})
-if (MSVC)
-    target_link_libraries(${PROJECT_NAME} Synchronization)
-endif ()
+#target_include_directories(${PROJECT_NAME} PUBLIC ${CMAKE_SOURCE_DIR})
 
-add_subdirectory(tests)
+
+#add_subdirectory(tests)
