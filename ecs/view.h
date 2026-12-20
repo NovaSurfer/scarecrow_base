@@ -19,20 +19,30 @@ namespace sc
     {
         static_assert(sizeof...(Cs) > 0, "basic_view needs at least one component");
 
+        static constexpr size_t N {sizeof...(Cs)};
+        static constexpr size_t NPOS {static_cast<size_t>(-1)};
+
         template <typename T>
         using base_t = remove_const_volatile_t<remove_reference_t<T>>;
+
+        using index_array = arr<size_t, N>;
 
         class iter
         {
             const basic_view* v;
-            size_t i{};
+            // dense of the leading pool (so we don't need v->pools[v->leading]
+            const vec<entity_id>* lead {};
+            // dense index of the currect entity in each pool
+            index_array idx_arr {};
+            size_t i {};
 
             constexpr void next()
             {
-                const auto& d = v->pools[v->leading]->get_dense();
-                while(i < d.len()) {
-                    entity_id e {d[i]};
-                    if(v->has_all(e)) {
+                // const auto& d = v->pools[v->leading]->get_dense();
+                const size_t n = lead->len();
+                while(i < n) {
+                    entity_id e {(*lead)[i]};
+                    if(v->resolve(e, i, idx_arr)) {
                         break;
                     }
                     ++i;
@@ -44,6 +54,7 @@ namespace sc
             iter() = default;
             iter(const basic_view* view, const size_t idx)
                 : v {view}
+                , lead {&view->pools[view->leading]->get_dense()}
                 , i {idx}
             {
                 next();
@@ -63,8 +74,8 @@ namespace sc
 
             value_type operator*() const
             {
-                entity_id e {v->pools[v->leading]->get_dense()[i]};
-                return {e, v->template comp<Cs>(e)...};
+                entity_id e {(*lead)[i]};
+                return {e, v->template comp<Cs>(idx_arr)...};
             }
         };
 
@@ -98,22 +109,35 @@ namespace sc
             return best;
         }
 
-        [[nodiscard]] constexpr bool has_all(entity_id e) const
+        [[nodiscard]] constexpr bool resolve(entity_id e, size_t lead_idx, index_array& out) const
         {
-            for(size_t i = 0; i < pools.size(); ++i) {
-                if(!pools[i]->has(e)) {
+            for(size_t p = 0; p < N; ++p) {
+                if(p == leading) {
+                    out[p] = lead_idx;
+                    continue;
+                }
+
+                // if pools where initialized with the same order
+                // entity will have the same index
+                const vec<entity_id>& pool_dense = pools[p]->get_dense();
+                if(lead_idx < pool_dense.len() && pool_dense[lead_idx] == e) {
+                    out[p] = lead_idx;
+                    continue;
+                }
+                const size_t k = pools[p]->get_item_index(e);
+                if(k == NPOS) {
                     return false;
                 }
+                out[p] = k;
             }
             return true;
         }
 
         template <typename T>
-        constexpr reference_wrapper<T> comp(entity_id e) const
+        constexpr reference_wrapper<T> comp(const index_array& idx) const
         {
             constexpr size_t I = type_index_v<T, Cs...>();
-            auto store = stores.template get<I>();
-            return {store->get_instance(e)};
+            return {stores.template get<I>()->at(idx[I])};
         }
 
         arr<const sparse_set<entity_id>*, sizeof...(Cs)> pools;

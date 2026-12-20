@@ -28,7 +28,8 @@ namespace sc
     {
         static u16 id()
         {
-            DBG_FAIL_IF(static_cast<u16>(-1) == component_id::id, "Maximum number of components is reached")
+            DBG_FAIL_IF(static_cast<u16>(-1) == component_id::id,
+                        "Maximum number of components is reached")
             static u16 my_id = component_id::id++;
             return my_id;
         }
@@ -52,7 +53,7 @@ namespace sc
 
         void add(entity e, const Component& c)
         {
-            log_info_cmd("Adding component: %d to an entity: %d", Component::id(), e.index());
+            // log_info_cmd("Adding component: %d to an entity: %d", Component::id(), e.index());
             entities.add(e.index());
 
             component_instancies.push(c);
@@ -86,7 +87,7 @@ namespace sc
             const size_t instance_index = entities.get_item_index(e.index());
             DBG_FAIL_IF(instance_index == size_t(-1), "Component is not attached to an entity");
             return component_instancies[instance_index];
-        }        
+        }
 
         Component& get_instance(entity_id e)
         {
@@ -100,8 +101,18 @@ namespace sc
             const size_t instance_index = entities.get_item_index(entity::index_of_id(e));
             DBG_FAIL_IF(instance_index == size_t(-1), "Component is not attached to an entity");
             return component_instancies[instance_index];
-        }        
-        
+        }
+
+        Component& at(size_t i)
+        {
+            return component_instancies[i];
+        }
+
+        const Component& at(size_t i) const
+        {
+            return component_instancies[i];
+        }
+
     private:
         // TODO: SoA
         vec<Component> component_instancies;

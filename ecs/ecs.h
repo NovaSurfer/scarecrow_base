@@ -64,7 +64,7 @@ namespace sc
     template <typename Component>
     void ecs::add_component(entity e, const Component& c)
     {
-        log_info_cmd("Adding component: %d to an entity: %d", Component::id(), e.index());
+        //log_info_cmd("Adding component: %d to an entity: %d", Component::id(), e.index());
         component_manager<Component>* cm = get_component_manager<Component>();
 
         // load entity
